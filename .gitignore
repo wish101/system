@@ -1,0 +1,13 @@
+# 大数据与本地环境不入库（由管线从原始数据集一键重建）
+data/
+.venv/
+__pycache__/
+*.pyc
+exps/
+wandb/
+*.npz
+*.stl
+*.obj
+*.json.gz
+# 样例目录豁免
+!samples/**
