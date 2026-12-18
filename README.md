@@ -8,6 +8,21 @@
 
 ---
 
+## 先看三维演示
+
+已有 `data/crown_demo.html` 时，直接用支持 WebGL 2 的 Chrome 或 Edge 打开。页面内嵌网格，无需联网。首次从源码生成时，在仓库根目录执行以下命令（Python 3.12）。
+
+```bash
+python -m pip install numpy scipy "trimesh>=4,<5" "pyvista>=0.48,<0.50"
+python pipeline/visualize.py demo
+```
+
+Windows 也可以双击 `pipeline/run_crown_viewer.bat` 生成并打开演示。优先使用仓库的 `.venv`，找不到时使用系统 Python。演示仅需随仓库附带的样例，无需 ToothCraft 或显卡推理。
+
+- **牙弓定位**　点击 FDI 牙位，聚焦后可观察邻牙。牙弓按 OBJ 同名 JSON 着色，底座默认隐藏，可手动恢复。颜色过渡和法线平滑只用于显示。
+- **牙冠对比**　左侧为候选或缺损输入，右侧为真值。拖动旋转、滚轮缩放、右键平移，双击恢复视角。热图表示左侧顶点到右侧三角面的无符号距离，单位 mm，0.6 mm 以上同色。中位数和 P95 使用未截断的距离。导出图片会保存当前视角和热图色标。
+- **数据边界**　内置牙弓 C3TQ47Z0 与 FDI 33 牙冠 STL 缺乏配对依据，分开演示。选择其他牙位只改变牙弓高亮。导出页面含模型数据，分享前请确认授权。
+
 ## 一、现有成果
 
 ### 1. 端到端管线（已全部打通并验证）
@@ -30,7 +45,7 @@
 | 缺损训练对 | 15,726 个 npz（cond+gt+bounds+FDI），21 GB | `data/defect_samples/{train,val}/` |
 | AI 生成牙冠 | f31–f36 六个牙位 STL | `data/inference_out/crown/` |
 | 真值对照冠 | f33/f36/f41/f47 STL | `data/crowns_verify/` |
-| 交互查看器 | HTML（浏览器打开即可旋转，图例切换显隐） | `data/viewer_f33.html` |
+| 交互查看器 | HTML（牙位选择、同步对比、距离热图） | `data/crown_demo.html` |
 
 > 数据文件不入库（体积原因），由管线从原始数据集一键重建。
 
@@ -69,7 +84,7 @@
 > Restorations: Diffusion Model for Patient-specific Dental Crown Completion,
 > VISAPP 2026, pp. 734–742。
 >
-> **本仓库仅包含管线代码，不分发任何数据集文件**；数据获取与许可遵守上述原始发布。
+> **本仓库包含管线代码和少量演示样例，不含完整数据集**；数据获取与许可遵守上述原始发布。
 
 ---
 
@@ -112,7 +127,7 @@
 | 项 | 说明 | 优先级 |
 |---|---|---|
 | **真实缺牙数据验证** | ToothCraft 的 16 例 TESCAN 真实缺损未公开；已定位替代源 SS-IoSR（MICCAI 2026，同团队）真实缺陷口扫测试集（OSF 下载中）。接入后对真实缺损跑端到端并人工/量化评价 | 高 |
-| **可视化交互完善** | 本地 VTK 窗口从脚本会话启动时输入焦点不稳定；已落地 Web 方案（HTML 查看器）作为主方案，待补：候选多采样一键对比、咬合干涉热图上屏、演示视频录制 | 高 |
+| **可视化交互完善** | 已支持网页选牙、多候选切换与真值对照。待补咬合干涉热图和演示视频录制 | 高 |
 | ~~Chamfer Distance 指标~~ | ✅ 已实现：CD/F-score@0.5/1.0/IoU_antag口径(最小咬合间隙+接触点数)，见 verify_metrics.py（指标自检 6/6 解析精确） | 完成 |
 | 咬合精确配准 | 近似咬合位（平移至轻接触）升级为 ICP 配准后重新评价咬合干涉 | 中 |
 | 可戴入冠（组织面空腔） | 需真实预备牙桩数据（CrownFusion MICCAI 2026 数据集, prep_mesh.ply, 23.5GB, CC BY-NC-SA），已确认格式与对接方案 | 中 |
@@ -126,7 +141,7 @@
 ```bash
 # 环境: Python 3.12, RTX 50 系需 cu128 版 PyTorch
 pip install numpy scikit-image trimesh "trimesh<5" hydra-core noise mesh2sdf \
-            manifold3d wandb matplotlib shapely rtree pymeshfix plotly
+            manifold3d wandb matplotlib shapely rtree pymeshfix "pyvista>=0.48,<0.50"
 pip install torch xformers --index-url https://download.pytorch.org/whl/cu128
 
 # 1) 数据划分(硬链接重组, 需本机 Teeth3DS 数据与 3DTeethSeg22 清单)
@@ -156,15 +171,27 @@ python pipeline/visualize.py shot   <lower.obj> <upper.obj> <gen.stl> <gt.stl> <
 
 ## 七、可视化接口
 
-统一入口 `pipeline/visualize.py`（四个子命令见快速开始第 5 条），亦可编程调用：
+统一入口 `pipeline/visualize.py`（demo 加快速开始第 5 条的四个子命令），亦可编程调用：
 
 ```python
 from visualize import scene_viewer, export_html, side_by_side, scene_shots
 scene_viewer(lower_obj, upper_obj, gen_stl, gt_stl)        # 交互窗口: h距离热图 c剖切 w线框 m测距 p截图 g/y 显隐
-export_html(lower_obj, npz_path, "viewer.html", upper_obj)  # Web查看器(浏览器打开, 图例点击切换)
+export_html(lower_obj, npz_path, "viewer.html", upper_obj)  # Web查看器(浏览器打开, 选牙与同步对比)
 side_by_side(gen_stl, gt_stl)                               # 生成vs真值并排对照窗口
 scene_shots(lower_obj, upper_obj, gen_stl, gt_stl, "out")   # 三视角渲染图 PNG
 ```
+
+### 使用自己的数据
+
+```bash
+python pipeline/visualize.py html <lower.obj> <npz> viewer.html [upper.obj] --sdf-dir <推理输出的sdf目录>
+```
+
+此入口需要完整的 ToothCraft 预处理环境。提供同一样本的下颌 OBJ、同名 JSON 和 NPZ，程序按 `<下颌OBJ文件名去扩展名>_f<牙位>_sample*.npy` 搜索候选，默认目录为 `data/inference_out/sdf`。缺少推理结果时只对比缺损输入和真值。匹配样本可在牙弓中预览替换，须自行确认坐标系一致。可选上颌以原始坐标显示，未做咬合配准。
+
+桌面 `viewer` 可用 `-` 代替缺失的上颌。按 F 切换全景和特写，G 隐藏牙弓，B 显示底座，T 切换真值冠，Y 显示沿 Z 方向近似就位的对颌。H 显示生成冠到原始牙弓的距离，C 拖动剖切，W 切换线框，M 开关两点测距，P 保存图片。缺少 JSON 时保留原牙弓。桌面 `compare` 维持左真值、右生成的顺序，H 显示生成冠到真值冠的距离。两种距离均不能用作咬合干涉判据。
+
+运行 `python -m unittest discover -s pipeline -p test_visualization.py` 检查样例导出、显示数据、对颌平移及点到三角面的距离。
 
 功能设计参考开源项目 DQ Dental CAD（Apache 2.0,
 https://github.com/ZoliQua/Dental-CAD-Designer）的 viewer 能力集（距离热图/剖切/测量/

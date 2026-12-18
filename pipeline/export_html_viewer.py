@@ -1,112 +1,113 @@
-# -*- coding: utf-8 -*-
-"""
-Web 3D 查看器导出: 场景(牙弓+对颌+多候选冠+真值) -> 单个交互 HTML。
-浏览器打开即可旋转/缩放, 图例点击切换各模型显隐(=候选切换)。
-
-用法:
-    python export_html_viewer.py <lower.obj> <npz> <out.html> [候选数=3] [upper.obj]
-npz 里已有的推理 sample.npy 可直接用(跳过推理); 想要新候选需先跑 inference_toothcraft。
-"""
-import os
-import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.stdout.reconfigure(encoding="utf-8")
-
+"""导出单文件离线查看器，网页不访问外部服务。"""
+import base64
+import json
 from pathlib import Path
+import sys
 
 import numpy as np
 import trimesh
-import pyvista as pv
-import plotly.graph_objects as go
+from scipy.spatial import cKDTree
 
-RES = 64
+from dental_scene import arch_surface, blend, distances, load_arch, surface
 
-
-def add_mesh_fig(fig, m: trimesh.Trimesh, name, color, opacity=1.0,
-                 max_faces=180000):
-    m = m.copy()
-    m.merge_vertices()
-    if len(m.faces) > max_faces:
-        # 大网格减面(pyvista decimate_pro), 保证浏览器流畅
-        import pyvista
-        pv_mesh = to_pv(m)
-        ratio = max_faces / len(m.faces)
-        try:
-            m = pv_mesh.decimate_pro(ratio).extract_surface()
-            faces = np.asarray(m.faces).reshape(-1, 4)[:, 1:]
-            v = np.asarray(m.points)
-            f = faces
-        except Exception:
-            v, f = np.asarray(m.vertices), np.asarray(m.faces)
-    else:
-        v, f = np.asarray(m.vertices), np.asarray(m.faces)
-    fig.add_trace(go.Mesh3d(
-        x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
-        color=color, opacity=opacity, name=name, flatshading=False,
-        lighting=dict(ambient=0.5, diffuse=0.8, specular=0.3)))
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def to_pv(m: trimesh.Trimesh):
-    m = m.copy()
-    m.merge_vertices()
-    faces = np.hstack([np.full((len(m.faces), 1), 3), np.asarray(m.faces)]).astype(np.int64)
-    return pv.PolyData(np.asarray(m.vertices), faces)
+def pack(values, dtype="<f4"):
+    return base64.b64encode(np.asarray(values, dtype=dtype).tobytes()).decode("ascii")
+
+
+def local_shade(mesh):
+    """用邻域顶点相对切平面的高度估计凹处遮蔽，不改变顶点位置。"""
+    points = np.asarray(mesh.vertices)
+    tree = cKDTree(points)
+    shade = np.ones(len(points))
+    for start in range(0, len(points), 8192):
+        chunk = slice(start, start + 8192)
+        distance, ids = tree.query(points[chunk], k=min(48, len(points)))
+        offsets = points[ids] - points[chunk, None, :]
+        height = np.einsum("ijk,ik->ij", offsets, mesh.vertex_normals[chunk])
+        occlusion = np.maximum(height / np.maximum(distance, 1e-6) - 0.06, 0)
+        shade[chunk] -= np.minimum(occlusion.mean(axis=1) * 1.6, 0.38)
+    return shade
+
+
+def geometry(mesh):
+    normals = blend(mesh, mesh.vertex_normals, steps=1)
+    return dict(shade=pack(local_shade(mesh)), vertices=pack(mesh.vertices), normals=pack(normals),
+                faces=pack(mesh.faces, "<u4"), bounds=mesh.bounds.tolist())
+
+
+def export_scene(out_html, lower, candidates, truth, fdi, upper=None, *, paired=True):
+    """candidates 为 (显示名称, trimesh 网格) 列表，需与真值共坐标系。"""
+    mesh, labels = load_arch(lower)
+    if fdi not in labels:
+        raise ValueError(f"分割中找不到 FDI {fdi}")
+    arch = geometry(mesh)
+    arch["enamel"] = pack(blend(mesh, (labels > 0)[:, None]))
+    arch["margin"] = pack(arch_surface(mesh, labels)["margin"])
+    arch["teeth"] = {}
+    arch["masks"] = {}
+    for key in np.unique(labels[labels > 0]):
+        mask = labels == key
+        vertices = mesh.vertices[mask]
+        weights = blend(mesh, mask[:, None])
+        arch["masks"][str(key)] = pack(np.round(weights * 255), "u1")
+        arch["teeth"][str(key)] = [vertices.min(0).tolist(), vertices.max(0).tolist()]
+
+    reference = surface(truth)
+    models = []
+    for name, crown in candidates:
+        d = distances(crown.vertices, reference)
+        models.append(dict(**geometry(crown), name=name, distance=pack(d),
+                           median=float(np.median(d)), p95=float(np.percentile(d, 95))))
+    scene = dict(arch=arch, fdi=fdi, paired=paired, models=models, truth=geometry(truth))
+    if upper:
+        scene["upper"] = geometry(trimesh.load(upper, force="mesh"))
+    template = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
+    data = json.dumps(scene, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
+    path = Path(out_html)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(template.replace("/*SCENE*/", data), encoding="utf-8")
+    print(f"已导出 {path.resolve()}")
+
+
+def demo(out_html):
+    samples = ROOT / "samples"
+    export_scene(out_html, samples / "teeth3ds_sample/C3TQ47Z0/C3TQ47Z0_lower.obj",
+                 [("AI 生成冠", trimesh.load(samples / "stl/crown_generated_f33.stl"))],
+                 trimesh.load(samples / "stl/crown_ground_truth_f33.stl"), 33, paired=False)
+
+
+def export_html(lower, npz, out_html, upper=None, sdf_dir=None):
+    from sdf_postprocess import sdf_to_mesh, semantic_crop, denormalize, repair, norm_params_from_npz
+
+    lower, npz = Path(lower), Path(npz)
+    center, scale = norm_params_from_npz(npz, lower)
+
+    def reconstruct(field):
+        part = semantic_crop(sdf_to_mesh(field), fdi, lower, center, scale)
+        return repair(denormalize(part, center, scale))
+
+    with np.load(npz) as sample:
+        fdi = int(sample["fdi"])
+        truth = reconstruct(sample["gt"])
+        defect = reconstruct(sample["cond"])
+
+    folder = Path(sdf_dir) if sdf_dir else ROOT / "data/inference_out/sdf"
+    prefix = f"{lower.stem}_f{fdi}_sample"
+    paths = sorted(folder.glob(prefix + "*.npy"))
+    candidates = [(f"AI 候选 {i}", reconstruct(np.load(path)))
+                  for i, path in enumerate(paths, 1)]
+    candidates.append(("缺损输入", defect))
+    export_scene(out_html, lower, candidates, truth, fdi, upper)
 
 
 def main():
-    lower_p, npz_p, out_html = sys.argv[1], sys.argv[2], sys.argv[3]
-    upper_p = sys.argv[5] if len(sys.argv) > 5 else None
-    from teeth3ds_loader import load_sample
-    from sdf_postprocess import sdf_to_mesh, semantic_crop, denormalize, repair, \
-        norm_params_from_npz
-
-    npz_p = Path(npz_p)
-    d = np.load(npz_p)
-    fdi = int(d["fdi"])
-    obj_path = Path(lower_p).parent / (Path(lower_p).stem + ".obj")
-    center, scale = norm_params_from_npz(npz_p, obj_path)
-    sample = load_sample(obj_path)
-    sid = sample["sample_id"]
-
-    fig = go.Figure()
-    add_mesh_fig(fig, sample["mesh"], "下颌牙弓", "gainsboro", 0.9)
-    if upper_p:
-        upper = trimesh.load(upper_p)
-        overlap = upper.bounds[1][2] - sample["mesh"].bounds[0][2]
-        if overlap > 2.0:
-            upper.apply_translation([0, 0, overlap])
-        add_mesh_fig(fig, upper, "上颌对颌(未配准)", "white", 0.25)
-
-    # 真值冠
-    gt_crown = repair(denormalize(
-        semantic_crop(sdf_to_mesh(d["gt"]), fdi, obj_path, center, scale),
-        center, scale))
-    add_mesh_fig(fig, gt_crown, f"真值冠 f{fdi}", "royalblue", 0.55)
-
-    # 推理产物 sample.npy -> 候选(已存在的都收进来)
-    sdf_dir = Path(r"E:\数据\算法\data\inference_out\sdf")
-    cands = sorted(sdf_dir.glob(f"{sid}_f{fdi}_sample.npy"))
-    if not cands:
-        cands = [None]
-    for i, s in enumerate(cands):
-        gen = np.load(s) if s is not None else None
-        mesh = sdf_to_mesh(gen if gen is not None else d["cond"])
-        crown = repair(denormalize(semantic_crop(mesh, fdi, obj_path, center, scale),
-                                   center, scale))
-        add_mesh_fig(fig, crown,
-                     f"AI候选{i+1}" + ("" if s is not None else "(残缺输入)"),
-                     "mediumseagreen" if s is not None else "tomato", 0.9)
-
-    fig.update_layout(
-        title=f"{sid} FDI {fdi}: 图例点击切换显隐(候选/真值/牙弓)   "
-              f"拖动=旋转 滚轮=缩放",
-        scene=dict(
-            xaxis=dict(visible=False), yaxis=dict(visible=False),
-            zaxis=dict(visible=False), aspectmode="data"),
-        legend=dict(itemsizing="constant"),
-        width=1500, height=900)
-    fig.write_html(out_html, include_plotlyjs=True)
-    print(f"已导出: {out_html}  (浏览器打开, 图例可点击切换)")
+    args = sys.argv[1:]
+    if len(args) >= 4 and args[3].isdigit():  # 兼容旧脚本的候选数占位
+        del args[3]
+    export_html(*args)
 
 
 if __name__ == "__main__":

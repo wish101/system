@@ -1,39 +1,56 @@
-# -*- coding: utf-8 -*-
-"""并排对照查看器: 生成冠 vs 真值冠 左右分开摆放对照。
-用法: python view_compare.py <生成冠.stl> <真值冠.stl>
-编程接口: from view_compare import main; main(gen_stl, gt_stl)
-"""
+"""真值冠与生成冠等比例同步对照，保留双方原始坐标。"""
 import sys
+
 import numpy as np
 import pyvista as pv
 import trimesh
+from matplotlib.colors import LinearSegmentedColormap
+
+from dental_scene import add_surface, distances, frame, studio, surface
 
 
-def to_pv(m):
-    m = m.copy()
-    m.merge_vertices()
-    faces = np.hstack([np.full((len(m.faces), 1), 3), np.asarray(m.faces)]).astype(np.int64)
-    return pv.PolyData(np.asarray(m.vertices), faces)
+def build_comparison(gen_stl, gt_stl, *, off_screen=False):
+    gen = trimesh.load(gen_stl, force="mesh")
+    gt = trimesh.load(gt_stl, force="mesh")
+    bounds = np.stack([np.minimum(gt.bounds[0], gen.bounds[0]),
+                       np.maximum(gt.bounds[1], gen.bounds[1])])
+    reference, generated = surface(gt), surface(gen)
+    generated["distance"] = distances(generated.points, reference)
+
+    pl = pv.Plotter(shape=(1, 2), window_size=(1500, 850), off_screen=off_screen,
+                    border_color="#435d72", title="Crown Studio | Comparison")
+    for i, (mesh, color, label) in enumerate([
+        (reference, "#f6e8d6", "REFERENCE"),
+        (generated, "#35cebc", "GENERATED    /    [H] Distance"),
+    ]):
+        pl.subplot(0, i)
+        studio(pl)
+        solid = add_surface(pl, mesh, color)
+        pl.add_text(label, font_size=12, position="upper_left", color="white")
+        frame(pl, bounds, padding=1.25)
+    pl.link_views()
+    palette = LinearSegmentedColormap.from_list(
+        "distance", ["#3443aa", "#10b9b2", "#ffdb67", "#f2604b"])
+    heat = add_surface(pl, generated, scalars="distance", cmap=palette,
+                       clim=(0, 0.6), show_scalar_bar=False)
+    bar = pl.add_scalar_bar("Distance to reference (mm)", mapper=heat.mapper,
+                            color="white", n_labels=4, fmt="%.1f", width=0.72,
+                            position_x=0.14, position_y=0.06)
+    heat.visibility = False
+    bar.SetVisibility(False)
+
+    def toggle_heat():
+        heat.visibility = not heat.visibility
+        solid.visibility = not heat.visibility
+        bar.SetVisibility(heat.visibility)
+        pl.render()
+
+    pl.add_key_event("h", toggle_heat)
+    return pl
 
 
 def main(gen_stl: str, gt_stl: str):
-    gen = trimesh.load(gen_stl)
-    gt = trimesh.load(gt_stl)
-
-    # 并排: 真值不动, 生成冠沿 x 平移到真值右侧
-    gap = (gt.bounds[1][0] - gt.bounds[0][0]) * 1.3
-    gen.apply_translation([gap, 0, 0])
-
-    pl = pv.Plotter(window_size=(1600, 900))
-    pl.add_mesh(to_pv(gt), color="royalblue", smooth_shading=True, label="GT 真值")
-    pl.add_mesh(to_pv(gen), color="mediumseagreen", smooth_shading=True,
-                label="Generated 生成")
-    pl.add_axes()
-    pl.add_legend()
-    pl.add_text("左: 真值(蓝)   右: AI生成(绿)\n左键拖动=旋转 滚轮=缩放 中键=平移",
-                font_size=12)
-    pl.reset_camera()
-    pl.show(interactive=True)
+    build_comparison(gen_stl, gt_stl).show()
 
 
 if __name__ == "__main__":
