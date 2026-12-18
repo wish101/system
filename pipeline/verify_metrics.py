@@ -174,15 +174,31 @@ def eval_sample(npz_path: Path, sample_npy: Path, obj_path: Path,
     miou_cond, _ = masked_iou_l1(d["cond"], d["gt"], m)
 
     # 表面指标(采样均值±std, 3 次重采样)
+    # 参照物两层: gt_crown(同管线重建, 含离散化地板) + orig_tooth(原牙, 终极真值)
+    tooth_mask = sample["labels"] == fdi
+    face_mask = tooth_mask[np.asarray(sample["mesh"].faces)].any(axis=1)
+    fs_sel = np.asarray(sample["mesh"].faces)[face_mask]
+    vidx = np.unique(fs_sel)
+    remap = -np.ones(len(sample["mesh"].vertices), dtype=np.int64)
+    remap[vidx] = np.arange(len(vidx))
+    orig_tooth = trimesh.Trimesh(np.asarray(sample["mesh"].vertices)[vidx],
+                                 remap[fs_sel], process=False)
+
     gt_pts_list = [sample_surface(gt_crown, N_SAMPLES, SEED + k) for k in range(N_REPEAT)]
+    orig_pts_list = [sample_surface(orig_tooth, N_SAMPLES, SEED + 3 + k) for k in range(N_REPEAT)]
     gen_pts_list = [sample_surface(gen_mesh, N_SAMPLES, SEED + 7 + k) for k in range(N_REPEAT)]
     cds, fs05, fs10 = [], [], []
+    cd_floor_list, cd_orig_list = [], []
     for k in range(N_REPEAT):
         d_ab, d_ba = chamfer_mm(gen_pts_list[k], gt_pts_list[k])
         cds.append(0.5 * (d_ab + d_ba))
         f5, _, _ = fscore_mm(gen_pts_list[k], gt_pts_list[k], 0.5)
         f10, _, _ = fscore_mm(gen_pts_list[k], gt_pts_list[k], 1.0)
         fs05.append(f5), fs10.append(f10)
+        d_fl_ab, d_fl_ba = chamfer_mm(gt_pts_list[k], orig_pts_list[k])
+        cd_floor_list.append(0.5 * (d_fl_ab + d_fl_ba))
+        d_o_ab, d_o_ba = chamfer_mm(gen_pts_list[k], orig_pts_list[k])
+        cd_orig_list.append(0.5 * (d_o_ab + d_o_ba))
 
     # 对照: cond 冠 vs 真值冠
     cd_cond = [0.5 * sum(chamfer_mm(sample_surface(cond_crown, N_SAMPLES, SEED + k),
@@ -206,6 +222,8 @@ def eval_sample(npz_path: Path, sample_npy: Path, obj_path: Path,
         "masked_iou_cond_input": miou_cond,
         "cd_gen_gt_mm": float(np.mean(cds)), "cd_std": float(np.std(cds)),
         "cd_cond_gt_mm": float(np.mean(cd_cond)),
+        "cd_floor_mm": float(np.mean(cd_floor_list)),
+        "cd_orig_mm": float(np.mean(cd_orig_list)),
         "fs05_gen": float(np.mean(fs05)), "fs10_gen": float(np.mean(fs10)),
         "gen_vol_mm3": float(gen_mesh.volume),
         "gt_vol_mm3": float(gt_crown.volume),
@@ -250,8 +268,12 @@ def main():
     if rows:
         cd = np.mean([r["cd_gen_gt_mm"] for r in rows])
         cd_c = np.mean([r["cd_cond_gt_mm"] for r in rows])
-        print(f"\n均值: CD={cd:.3f}mm (残缺输入对照 {cd_c:.3f}mm) — "
-              f"生成冠表面精度{'优于' if cd < cd_c else '未优于'}残缺输入")
+        fl = np.mean([r["cd_floor_mm"] for r in rows])
+        co = np.mean([r["cd_orig_mm"] for r in rows])
+        print(f"\n均值: 生成vsGT={cd:.3f}mm | 管线地板(vs原牙)={fl:.3f}mm | "
+              f"总误差(vs原牙)={co:.3f}mm | 残缺输入对照={cd_c:.3f}mm")
+        print(f"解读: 总误差 {co:.3f}mm 中约 {fl:.3f}mm 为 SDF 离散化地板(非模型责任), "
+              f"模型净贡献约 {co - fl:.3f}mm")
         print("SAMPLES:", len(rows))
 
 
