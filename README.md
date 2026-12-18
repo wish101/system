@@ -142,8 +142,11 @@ python pipeline/batch_gen.py 16
 # 4) 推理出冠(需 ToothCraft checkpoints/)
 python pipeline/inference_toothcraft.py <npz目录> <输出目录> 3
 
-# 5) 交互查看器(Web, 浏览器打开)
-python pipeline/export_html_viewer.py <obj> <npz> viewer.html 3 <upper.obj>
+# 5) 可视化统一入口(子命令, 详见第七节)
+python pipeline/visualize.py viewer <lower.obj> <upper.obj> <gen.stl> [gt.stl]  # 交互3D窗口(热图/剖切/测距)
+python pipeline/visualize.py html   <lower.obj> <npz> viewer.html [upper.obj]   # Web查看器导出
+python pipeline/visualize.py compare <gen.stl> <gt.stl>                          # 生成vs真值并排对照
+python pipeline/visualize.py shot   <lower.obj> <upper.obj> <gen.stl> <gt.stl> <out前缀>  # 三视角渲染图
 ```
 
 外部依赖：ToothCraft 仓库与权重（下载后置 `E:\数据\模型\VISAPP_ToothCraft`，路径在
@@ -151,7 +154,25 @@ python pipeline/export_html_viewer.py <obj> <npz> viewer.html 3 <upper.obj>
 
 ---
 
-## 七、仓库内容
+## 七、可视化接口
+
+统一入口 `pipeline/visualize.py`（四个子命令见快速开始第 5 条），亦可编程调用：
+
+```python
+from visualize import scene_viewer, export_html, side_by_side, scene_shots
+scene_viewer(lower_obj, upper_obj, gen_stl, gt_stl)        # 交互窗口: h距离热图 c剖切 w线框 m测距 p截图 g/y 显隐
+export_html(lower_obj, npz_path, "viewer.html", upper_obj)  # Web查看器(浏览器打开, 图例点击切换)
+side_by_side(gen_stl, gt_stl)                               # 生成vs真值并排对照窗口
+scene_shots(lower_obj, upper_obj, gen_stl, gt_stl, "out")   # 三视角渲染图 PNG
+```
+
+功能设计参考开源项目 DQ Dental CAD（Apache 2.0,
+https://github.com/ZoliQua/Dental-CAD-Designer）的 viewer 能力集（距离热图/剖切/测量/
+边缘对照），实现基于 pyvista 自研。本地交互窗口从脚本会话启动时请使用独立进程
+（PowerShell Start-Process），否则输入焦点可能不正常；Web HTML 方案无此限制，
+推荐作为主展示途径。
+
+## 八、仓库内容
 
 ```
 pipeline/          全部管线脚本与验证程序（见上表）
