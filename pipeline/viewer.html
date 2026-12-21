@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>牙冠设计 · 三维工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:#192f45;background:#f5f8fa;--teal:#007c76;--line:#dae3e9}
+body{margin:0}button,select{font:inherit;color:inherit;border-radius:8px;border:1px solid var(--line);background:white;cursor:pointer;padding:8px 13px}
+button:hover,select:hover{border-color:#6ebdb9;color:var(--teal)}
+button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+button:focus-visible,select:focus-visible{outline:3px solid #e4ac4a}
+header,nav,.row,.tools,button,.brand{display:flex;align-items:center;justify-content:center;gap:9px}
+header{background:white;height:72px;padding:0 28px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{font-size:18px;font-weight:650;letter-spacing:.04em}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.brand svg{width:36px;height:36px;background:var(--teal);color:white;padding:6px;border-radius:10px}
+nav{padding:4px;background:#f0f4f6;border-radius:11px;gap:0}
+nav button{border:none;background:transparent;padding:7px 22px;color:#53697a}
+nav button[aria-pressed=true]{background:white;color:var(--teal);box-shadow:0 1px 4px #1233; font-weight:600}
+main{height:calc(100dvh - 72px);display:grid;grid-template-columns:1fr 312px}
+#stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 48% 42%,#34556a,#172d41 63%,#102032);color:#ecf6ff}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#legend,.tools,#guide,#scale,#divider{position:absolute;pointer-events:none}
+#legend{top:24px;left:28px;right:28px;display:flex;gap:20px}
+#legend span{display:flex;align-items:center;gap:8px;font-weight:500}
+#legend span:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot)}
+#divider{top:10%;bottom:18%;left:50%;border-left:1px solid #ffffff26}
+.tools{bottom:48px;left:50%;transform:translateX(-50%);background:#102338cf;border:1px solid #aaccdd38;box-shadow:0 6px 22px #09162736;border-radius:13px;padding:5px;gap:2px;pointer-events:auto;white-space:nowrap}
+.tools button{background:none;border:none;color:#c6dae8;padding:8px 15px}
+.tools button:hover,.tools button[aria-pressed=true]{background:#39566d;color:white}
+#guide{bottom:16px;width:100%;text-align:center;color:#b3c7d6;font-size:12px}
+#scale{top:26px;right:28px;border:1px solid #a9bac8;border-top:0;height:7px;text-align:center;font:12px/25px monospace}
+aside{background:white;display:flex;flex-direction:column;overflow:auto;padding:28px 24px}
+h2{margin:4px 0 18px;font-size:22px}h3{margin:0 0 12px;font-size:14px}
+small{font-size:11px;font-weight:650;letter-spacing:.12em;color:var(--teal)}
+section{padding:21px 0;border-top:1px solid var(--line)}
+.row{justify-content:space-between}p,footer{color:#607483;font-size:13px;line-height:1.75;margin:10px 0 0}
+footer{margin-top:auto;border-top:1px solid var(--line);padding-top:15px;font-size:12px}
+#teeth{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#teeth button{padding:8px 0;font:600 14px/1.5 "Segoe UI",sans-serif}
+#picked{font-size:17px;font-weight:600;margin:0 0 14px;color:var(--teal)}
+#focus{width:100%;background:#e6f6f3;border-color:#ccece6;color:#006b65;font-weight:600}
+label{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;cursor:pointer}
+input{appearance:none;width:35px;height:20px;border-radius:12px;background:#beccd5;margin:0;cursor:pointer}
+input:checked{background:var(--teal)}
+input:before{content:"";display:block;width:14px;height:14px;margin:3px;border-radius:50%;background:white;transition:transform .15s}
+input:checked:before{transform:translateX(15px)}
+select{width:100%;margin-bottom:18px}
+b{font-size:20px;font-variant-numeric:tabular-nums}
+#ramp{height:8px;border-radius:4px;background:linear-gradient(to right,#3443aa,#10b9b2,#ffdb67,#f2604b)}
+#ticks{font-size:12px;margin-top:6px}
+[hidden]{display:none!important}
+#error{position:absolute;top:35%;padding:25px;text-align:center;width:100%}
+@media(max-width:850px){
+header{padding:0 14px;height:auto;flex-wrap:wrap;gap:10px;padding-block:10px}.brand{font-size:16px}
+nav{order:3;width:100%}nav button{flex:1}main{display:block;height:auto}#stage{height:60dvh;min-height:375px}
+aside{padding:20px}#legend{top:15px;left:15px;gap:10px;font-size:12px}#scale{display:none}
+.tools button{padding:6px 10px}#guide{font-size:11px}#teeth{grid-template-columns:repeat(6,1fr)}
+}
+</style>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24"><path d="M12 4C7 1 2 3 3 9c.6 3 1.7 4 2.4 8C6.7 24 9 22 10 17q2-7 4 0c1 5 3.3 7 4.6 0 .7-4 1.8-5 2.4-8 1-6-4-8-9-5Zm0 0 3 2"/></svg>牙冠设计工作台</div>
+<nav><button id="archTab">牙弓定位</button><button id="pairTab">牙冠对比</button></nav>
+<button id="save"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3Z"/><circle cx="12" cy="13" r="4"/></svg>导出图片</button>
+</header>
+<main>
+<div id="stage">
+<canvas id="view" aria-label="交互三维模型"></canvas>
+<div id="divider" hidden></div><div id="legend"></div><div id="scale"></div>
+<div class="tools">
+<button data-angle="0">斜视</button><button data-angle="1">咬合面</button><button data-angle="2">正面</button><button data-angle="3">侧面</button>
+<button id="reset" title="重置视角" aria-label="重置视角"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg></button>
+</div>
+<div id="guide">拖动旋转　·　滚轮缩放　·　右键平移　·　双击复位</div>
+<div id="error" hidden></div>
+</div>
+<aside>
+<div id="archPanel">
+<small>01　/　DENTAL ARCH</small><h2>下颌牙弓</h2>
+<section><h3>选择牙位 · FDI</h3><div id="teeth"></div></section>
+<section><div id="picked"></div><button id="focus">聚焦所选牙齿</button></section>
+<section><h3>显示设置</h3>
+<label>显示模型底座<input id="base" type="checkbox"></label>
+<label id="upperRow" hidden>对颌原位（未配准）<input id="upper" type="checkbox"></label>
+<label id="insertRow" hidden>替换目标牙<input id="insert" type="checkbox"></label>
+<p id="tip"></p></section>
+</div>
+<div id="pairPanel" hidden>
+<small>02　/　CROWN COMPARISON</small><h2 id="pairTitle"></h2>
+<section><h3>对比对象</h3><select id="model" aria-label="选择候选"></select>
+<label>表面距离热图<input id="heat" type="checkbox"></label>
+<div id="key" hidden><div id="ramp"></div><div class="row" id="ticks"><span>0</span><span>0.2</span><span>0.4</span><span>≥0.6 mm</span></div></div>
+<p>左右视图同步旋转、缩放和平移。</p></section>
+<section><h3>表面距离 · mm</h3>
+<div class="row"><span>中位数</span><b id="median"></b></div>
+<div class="row"><span>第 95 百分位</span><b id="p95"></b></div>
+<p>从左侧模型的每个顶点到右侧真值冠三角面的最短距离，未区分内外方向。</p></section>
+</div>
+<footer>课程项目演示 · 仅供研究，不能用于临床制作</footer>
+</aside></main>
+<script>
+"use strict";
+const scene = /*SCENE*/;
+const $ = id => document.getElementById(id);
+const canvas = $("view");
+const gl = canvas.getContext("webgl2", {antialias:true, alpha:true});
+if (!gl) {
+  $("error").hidden=false;
+  $("error").textContent="无法启动 WebGL 2，请在支持硬件加速的浏览器中打开。";
+  throw Error("WebGL 2 unavailable");
+}
+const program=gl.createProgram();
+function shader(type,source) {
+  const s=gl.createShader(type);
+  gl.shaderSource(s,source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(program,s);
+}
+shader(gl.VERTEX_SHADER,`#version 300 es
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in float enamel;
+layout(location=6) in float selected;
+layout(location=3) in float margin;
+layout(location=4) in float distanceMM;
+layout(location=5) in float shade;
+uniform mat3 rotation;
+uniform vec3 center,scale;
+uniform vec2 pan;
+
+out vec3 n;
+out vec4 segment;
+out float errorMM;
+void main(){
+  gl_Position=vec4(rotation*(position-center)*scale+vec3(pan,0.),1.);
+  n=rotation*normal;
+  segment=vec4(enamel,selected,margin,shade);
+  errorMM=distanceMM;
+}`);
+shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+in vec3 n;
+in vec4 segment;
+in float errorMM;
+uniform int mode;
+uniform bool withBase,replaceTooth;
+out vec4 pixel;
+vec3 ramp(float t){
+  vec3 a=vec3(.204,.263,.667), b=vec3(.063,.725,.698);
+  vec3 c=vec3(1.,.859,.404), d=vec3(.949,.376,.294);
+  return t<1.?mix(a,b,t):t<2.?mix(b,c,t-1.):mix(c,d,min(1.,t-2.));
+}
+void main(){
+  vec3 N=normalize(n);
+  if(N.z<0.) N=-N;
+  vec3 enamel=vec3(.993,.957,.889);
+  vec3 teal=vec3(.16,.81,.74);
+  vec3 color=mode==1?teal:mode==2?enamel:vec3(.56,.73,.9);
+  if(mode==0){
+    if(!withBase && segment.z>4.0) discard;
+    if(replaceTooth && segment.y>.50) discard;
+    vec3 gum=mix(vec3(.85,.51,.51),vec3(.55,.33,.36),smoothstep(1.,7.,segment.z));
+    color=mix(gum,enamel,smoothstep(.24,.76,segment.x));
+    color=mix(color,teal,smoothstep(.24,.76,segment.y));
+  }
+  float key=max(0.,dot(N,normalize(vec3(-.5,.68,.78))));
+  float fill=max(0.,dot(N,normalize(vec3(.8,.25,.45))));
+  float rim=pow(1.-max(0.,N.z),2.);
+  float spec=pow(max(0.,dot(N,normalize(vec3(-.26,.37,1.)))),36.);
+  vec3 light=vec3(.45,.47,.51)+key*vec3(.49,.47,.44)+fill*vec3(.15,.17,.21);
+  vec3 rgb=color*light*segment.w+.12*spec+.15*rim;
+  if(mode==3) rgb=ramp(errorMM*5.)*(.92+.08*key);
+  pixel=vec4(rgb,1.);
+}`);
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+gl.enable(gl.DEPTH_TEST);
+const loc=name=>gl.getUniformLocation(program,name);
+function unpack(data,Type) {
+  return new Type(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);
+}
+function upload(m) {
+  m.vao=gl.createVertexArray();
+  gl.bindVertexArray(m.vao);
+  ["vertices","normals","enamel","margin","distance","shade"].forEach((key,i)=>{
+    if(!m[key]) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,unpack(m[key],Float32Array),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i,i<2?3:1,gl.FLOAT,false,0,0);
+  });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+  const faces=unpack(m.faces,Uint32Array);
+  m.count=faces.length;
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,faces,gl.STATIC_DRAW);
+}
+[scene.arch,scene.truth,...scene.models,scene.upper].filter(Boolean).forEach(upload);
+const arch=scene.arch, teeth=arch.teeth;
+gl.bindVertexArray(arch.vao);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+gl.enableVertexAttribArray(6);
+gl.vertexAttribPointer(6,1,gl.UNSIGNED_BYTE,true,0,0);
+const selectionBuffer=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+for(const id in arch.masks)arch.masks[id]=unpack(arch.masks[id],Uint8Array);
+let paired=false, focused=false, selected=scene.fdi, zoom=1, pan=[0,0], yaw, pitch;
+const candidate=()=>scene.models[$("model").selectedIndex];
+const replacing=()=>scene.paired && selected===scene.fdi && $("insert").checked;
+const union=(a,b)=>[Math.min,Math.max].map((op,i)=>a[i].map((x,j)=>op(x,b[i][j])));
+function draw(m,mode){
+  gl.uniform1i(loc("mode"),mode);
+  gl.bindVertexArray(m.vao);
+  gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_INT,0);
+}
+function render(){
+  const W=canvas.width,H=canvas.height,w=paired?Math.floor(W/2):W;
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  let bounds=paired?union(candidate().bounds,scene.truth.bounds):
+    focused?teeth[selected]:Object.values(teeth).reduce(union);
+  if(!paired&&!focused){
+    if($("base").checked) bounds=arch.bounds;
+    if($("upper").checked) bounds=union(bounds,scene.upper.bounds);
+  }
+  const mid=bounds[0].map((x,i)=>(x+bounds[1][i])/2);
+  const ext=bounds[0].map((x,i)=>bounds[1][i]-x);
+  const radius=paired?Math.max(...ext)*1.38:focused?Math.max(...ext)*2.25:Math.max(...ext)*1.06;
+  const px=Math.min(w*.92,H*.86)/radius*zoom;
+  const c=Math.cos(yaw),s=Math.sin(yaw),a=Math.cos(pitch),b=Math.sin(pitch);
+  gl.uniformMatrix3fv(loc("rotation"),false,[c,-b*s,a*s,s,b*c,-a*c,0,a,b]);
+  gl.uniform3fv(loc("center"),mid);
+  gl.uniform3f(loc("scale"),2*px/w,2*px/H,-1/300);
+  gl.uniform2f(loc("pan"),pan[0],pan[1]+.055);
+
+  gl.uniform1i(loc("withBase"),$("base").checked);
+  gl.uniform1i(loc("replaceTooth"),replacing());
+  gl.viewport(0,0,w,H);
+  if(paired){
+    draw(candidate(),$("heat").checked?3:1);
+    gl.viewport(W-w,0,w,H);
+    draw(scene.truth,2);
+  }else{
+    draw(arch,0);
+    if(replacing()) draw(candidate(),1);
+    if($("upper").checked) draw(scene.upper,4);
+  }
+  const mmPerPixel=W/canvas.clientWidth/px;
+  const length=[.1,.2,.5,1,2,5,10,20,50,100].filter(x=>x/mmPerPixel<94).pop()||.1;
+  $("scale").style.width=length/mmPerPixel+"px";
+  $("scale").textContent=length+" mm";
+}
+function angle(index){
+  [yaw,pitch]=[[.24,paired ? .52 : focused ? 1.12 : 1.0],[0,Math.PI/2],[0,0],[Math.PI/2,0]][index];
+  document.querySelectorAll("[data-angle]").forEach(el=>el.setAttribute("aria-pressed",+el.dataset.angle===index));
+  zoom=1;pan=[0,0];render();
+}
+function sync(reset=true){
+  gl.bindBuffer(gl.ARRAY_BUFFER,selectionBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,arch.masks[selected],gl.DYNAMIC_DRAW);
+  $("archPanel").hidden=paired;
+  $("pairTab").ariaPressed=paired;
+  $("pairPanel").hidden=$("divider").hidden=!paired;
+  $("archTab").ariaPressed=!paired;
+  $("key").hidden=!$("heat").checked;
+  $("focus").textContent=focused?"返回全弓":"聚焦所选牙齿";
+  $("insertRow").hidden=!scene.paired||selected!==scene.fdi;
+  const names=["","中切牙","侧切牙","尖牙","第一前磨牙","第二前磨牙","第一磨牙","第二磨牙","第三磨牙"];
+  $("picked").textContent="FDI "+selected+"　"+(selected<40?"左下":"右下")+names[selected%10];
+  for(const button of $("teeth").children)button.ariaPressed=+button.textContent===selected;
+  const model=candidate();
+  $("median").textContent=model.median.toFixed(3);
+  $("p95").textContent=model.p95.toFixed(3);
+  const legend=$("legend");
+  legend.replaceChildren();
+  legend.style.gap=paired?"0":"18px";
+  const entries=paired?[[model.name+($("heat").checked?" · 距离":""),"#32cfbf"],["真值冠","#fff0d8"]]:
+    [[replacing()?model.name:"FDI "+selected,"#32cfbf"],["牙齿","#fff0d8"],["牙龈","#d79090"]];
+  for(const [name,color] of entries){
+    const span=document.createElement("span");
+    span.textContent=name;
+    span.style.setProperty("--dot",color);
+    if(paired)span.style.width="50%";
+    legend.append(span);
+  }
+  if(reset) angle(0); else render();
+}
+$("pairTitle").textContent="FDI "+scene.fdi+" · 牙冠对比";
+$("tip").textContent=scene.paired?"在牙冠对比中选择模型后，可在原牙位切换显示。":
+  "当前高亮的是原始口扫牙齿。牙冠对比使用独立的 FDI "+scene.fdi+" 样例，未与此牙弓配准。";
+$("upperRow").hidden=!scene.upper;
+scene.models.forEach(m=>$("model").add(new Option(m.name)));
+for(const id of Object.keys(teeth).map(Number).sort((a,b)=>(a>40?40-a:a-30)-(b>40?40-b:b-30))){
+  const btn=document.createElement("button");
+  btn.textContent=id;btn.onclick=()=>{selected=id;sync()};
+  $("teeth").append(btn);
+}
+$("archTab").onclick=()=>{paired=false;sync()};
+$("pairTab").onclick=()=>{paired=true;sync()};
+$("focus").onclick=()=>{focused=!focused;sync()};
+for(const id of ["base","insert","upper","heat","model"])$(id).onchange=()=>sync(id==="model");
+for(const b of document.querySelectorAll("[data-angle]"))b.onclick=()=>angle(+b.dataset.angle);
+$("reset").onclick=canvas.ondblclick=()=>{focused=false;sync()};
+let drag;
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,e.button!==0||e.shiftKey];
+};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
+  if(drag[2]){
+    pan[0]+=dx*(paired?4:2)/canvas.clientWidth;pan[1]-=dy*2/canvas.clientHeight;
+  }else{
+    yaw-=dx*.009;pitch+=dy*.009;
+    document.querySelectorAll("[data-angle]").forEach(b=>b.ariaPressed=false);
+  }
+  drag[0]=e.clientX;drag[1]=e.clientY;render();
+};
+canvas.onwheel=e=>{
+  e.preventDefault();zoom=Math.min(8,Math.max(.35,zoom*Math.exp(-e.deltaY*.0015)));render();
+};
+$("save").onclick=()=>{
+  render();
+  const out=document.createElement("canvas"),ctx=out.getContext("2d");
+  out.width=canvas.width;out.height=canvas.height;
+  const bg=ctx.createRadialGradient(out.width/2,out.height*.42,0,out.width/2,out.height*.42,out.width*.72);
+  bg.addColorStop(0,"#34556a");bg.addColorStop(1,"#102032");
+  ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height);
+  ctx.drawImage(canvas,0,0);
+  const ratio=out.width/canvas.clientWidth;
+  ctx.scale(ratio,ratio);
+  ctx.font="bold 16px sans-serif";ctx.fillStyle="white";
+  [...$("legend").children].forEach((el,i)=>{
+    if(paired||!i)ctx.fillText(el.textContent,20+i*canvas.clientWidth/2,34);
+  });
+  if(paired&&$("heat").checked){
+    const bar=ctx.createLinearGradient(20,0,200,0);
+    ["#3443aa","#10b9b2","#ffdb67","#f2604b"].forEach((c,i)=>bar.addColorStop(i/3,c));
+    ctx.fillStyle=bar;ctx.fillRect(20,canvas.clientHeight-50,180,8);
+    ctx.fillStyle="white";ctx.font="13px sans-serif";ctx.fillText("0            0.2          0.4       ≥0.6 mm",20,canvas.clientHeight-22);
+  }
+  const a=document.createElement("a");
+  a.download=(paired?"comparison-":"arch-")+(paired?scene.fdi:selected)+".png";
+  a.href=out.toDataURL();a.click();
+};
+new ResizeObserver(()=>{
+  const dpr=Math.min(devicePixelRatio,2);
+  canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);render();
+}).observe(canvas);
+sync();
+</script>
+</html>

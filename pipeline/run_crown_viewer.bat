@@ -1,3 +1,11 @@
 @echo off
-cd /d %~dp0
-E:\数据\算法\.venv\Scripts\python.exe -X utf8 crown_viewer.py E:\数据\算法\data\train\lower\01J24RCK\01J24RCK_lower.obj E:\数据\算法\data\train\upper\01J24RCK\01J24RCK_upper.obj E:\数据\算法\data\inference_out\crown\01J24RCK_lower_f33_gen.stl E:\数据\算法\data\crowns_verify\01J24RCK_lower_f33_gt.stl > E:\claude_tmp\crown_viewer.log 2>&1
+setlocal
+set "PYTHON=python"
+if exist "%~dp0..\.venv\Scripts\python.exe" set "PYTHON=%~dp0..\.venv\Scripts\python.exe"
+if not "%~1"=="" (
+    "%PYTHON%" -X utf8 "%~dp0visualize.py" viewer %*
+) else (
+    "%PYTHON%" -X utf8 "%~dp0visualize.py" demo "%~dp0..\data\crown_demo.html"
+    if not errorlevel 1 start "" "%~dp0..\data\crown_demo.html"
+)
+if errorlevel 1 pause
